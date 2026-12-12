@@ -40,14 +40,15 @@ jobs:
       - name: the map data and the layouts
         run: |
           gh release download data -p 'data-*.tar' -D packed -R "$GITHUB_REPOSITORY"
-          gh release download tiles -p plan.json -p 'tiles-*.tar' -D tt -R "$GITHUB_REPOSITORY"
-          mv tt/plan.json .
+          gh release download tiles -p plan.json -D . -R "$GITHUB_REPOSITORY"
+          df -h . | tail -1
           mkdir data
           for f in packed/*.tar; do tar -xf "$f" -C data; done
           rm -r packed
       - name: junctions, water, heights, game files
         env:
           UPLOAD: blocks1to5
+          TILES_FROM: tiles
           GH_REPO: ${{ github.repository }}
           ONLY: ${{ inputs.only }}
         run: python -u blocks/run.py export data plan.json tt ${{ matrix.shard }} ${{ inputs.shards }} out 300

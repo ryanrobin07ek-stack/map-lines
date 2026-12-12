@@ -155,6 +155,31 @@ def gh(*args):
     return subprocess.run(["gh"] + list(args), capture_output=True, text=True)
 
 
+def tile_tars_of(folder):
+    """the layout tars one at a time: those in the folder or, with TILES_FROM set, fetched from that release and removed
+    after use, so a machine never holds them all"""
+    tag = os.environ.get("TILES_FROM")
+    if not tag:
+        for name in sorted(os.listdir(folder)):
+            if name.endswith(".tar"):
+                yield os.path.join(folder, name)
+        return
+    os.makedirs(folder, exist_ok=True)
+    names = gh("release", "view", tag, "--json", "assets", "-q", ".assets[].name").stdout.split()
+    names = sorted(n for n in names if n.startswith("tiles-") and n.endswith(".tar"))
+    if not names:
+        raise RuntimeError("no layout files in the release " + tag)
+    for name in names:
+        for attempt in range(5):
+            if gh("release", "download", tag, "-p", name, "-D", folder, "--clobber").returncode == 0:
+                break
+            time.sleep(30)
+        else:
+            raise RuntimeError("could not fetch " + name)
+        yield os.path.join(folder, name)
+        os.remove(os.path.join(folder, name))
+
+
 class Parts:
     """finished files of one machine, sent to a release in tar pieces"""
 
@@ -300,8 +325,8 @@ def export(root, plan_file, tile_tars, shard, shards, out, minutes):
     have = parts.done_before()
     mine = [b for b in share(todo, shard, shards) if b not in have]
     want = neighbours(mine)
-    for name in sorted(os.listdir(tile_tars)):
-        with tarfile.open(os.path.join(tile_tars, name)) as tar:
+    for path in tile_tars_of(tile_tars):
+        with tarfile.open(path) as tar:
             for m in tar.getmembers():
                 block = m.name.split(".")[0]
                 if m.isfile() and block in want and m.name == block + ".tile":
