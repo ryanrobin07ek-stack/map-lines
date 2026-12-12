@@ -292,6 +292,8 @@ def tiles(root, plan_file, shard, shards, out, minutes):
     print("finished: %d built, %d failed, %d not reached" % (tally.good, len(tally.bad), left))
     if tally.bad or left:
         print("failed:", " ".join(tally.bad[:200]))
+    if left:
+        sys.exit(3)                                           # out of time: a second run carries on from here
 
 
 def neighbours(blocks):
@@ -363,6 +365,8 @@ def export(root, plan_file, tile_tars, shard, shards, out, minutes):
     print("finished: %d made, %d failed, %d without a tile, %d not reached" % (tally.good, len(tally.bad), len(missing), left))
     if tally.bad:
         print("failed:", " ".join(tally.bad[:200]))
+    if left:
+        sys.exit(3)
 
 
 def one(root, block, out):

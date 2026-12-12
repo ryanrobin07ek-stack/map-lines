@@ -8,8 +8,16 @@ on:
       only:
         description: Just these squares (comma list), empty for all
         default: ""
+      chain:
+        description: Start the next stage when this one is done
+        type: boolean
+        default: false
+      attempt:
+        description: Which try this is
+        default: "1"
 permissions:
   contents: write
+  actions: write
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
@@ -47,14 +55,32 @@ jobs:
       - run: pip install -q numpy scipy pillow shapely matplotlib
       - name: the map data
         run: |
-          gh release download data -p 'data-*.tar' -D packed -R "$GITHUB_REPOSITORY"
           gh release download tiles -p plan.json -D . -R "$GITHUB_REPOSITORY"
-          mkdir data
-          for f in packed/*.tar; do tar -xf "$f" -C data; done
-          rm -r packed
+          mkdir data packed
+          for a in $(gh release view data -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep '^data-.*tar$'); do
+            for i in 1 2 3 4 5; do gh release download data -p "$a" -D packed --clobber -R "$GITHUB_REPOSITORY" && break; sleep 30; done
+            tar -xf "packed/$a" -C data
+            rm "packed/$a"
+          done
       - name: lay out the roads
         env:
           UPLOAD: tiles
           GH_REPO: ${{ github.repository }}
           ONLY: ${{ inputs.only }}
         run: python -u blocks/run.py tiles data plan.json ${{ matrix.shard }} ${{ inputs.shards }} out 300
+  next:
+    needs: [plan, tiles]
+    if: ${{ !cancelled() && inputs.chain && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: run again what did not finish, or go on
+        env:
+          RESULT: ${{ needs.tiles.result }}
+          ATTEMPT: ${{ inputs.attempt }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          if [ "$RESULT" != "success" ] && [ "$ATTEMPT" -lt 3 ]; then
+            gh workflow run blocks-tiles.yml -R "$GITHUB_REPOSITORY" -f shards="$SHARDS" -f chain=true -f attempt=$((ATTEMPT+1))
+          else
+            gh workflow run blocks-export.yml -R "$GITHUB_REPOSITORY" -f chain=true
+          fi

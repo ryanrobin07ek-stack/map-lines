@@ -5,8 +5,16 @@ on:
       places:
         description: 'JSON list of Geofabrik paths, or "all"'
         default: all
+      chain:
+        description: Start the next stage when this one is done
+        type: boolean
+        default: false
+      attempt:
+        description: Which try this is
+        default: "1"
 permissions:
   contents: write
+  actions: write
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
@@ -31,7 +39,7 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 20
+      max-parallel: 12
       matrix:
         place: ${{ fromJSON(needs.list.outputs.places) }}
     steps:
@@ -60,3 +68,30 @@ jobs:
           ls -l "data-$NAME.tar"
           for i in 1 2 3 4 5; do gh release upload data "data-$NAME.tar" "squares-$NAME.json" --clobber -R "$GITHUB_REPOSITORY" && exit 0; sleep 30; done
           exit 1
+  next:
+    needs: [list, data]
+    if: ${{ !cancelled() && inputs.chain && needs.list.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: try the missing places again, or go on
+        env:
+          ATTEMPT: ${{ inputs.attempt }}
+        run: |
+          gh release view data -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' > have.txt
+          MISSING=$(python3 -c '
+          import json
+          have = set(open("have.txt").read().split())
+          rows = [l.split() for l in open("blocks/places.txt")]
+          print(json.dumps([p for p, n, _ in rows if "squares-%s.json" % n not in have or "data-%s.tar" % n not in have]))')
+          echo "missing: $MISSING"
+          if [ "$MISSING" = "[]" ]; then
+            gh workflow run blocks-tiles.yml -R "$GITHUB_REPOSITORY" -f chain=true
+          elif [ "$ATTEMPT" -lt 4 ]; then
+            sleep 900
+            gh workflow run blocks-data.yml -R "$GITHUB_REPOSITORY" -f places="$MISSING" -f chain=true -f attempt=$((ATTEMPT+1))
+          else
+            echo "still missing after $ATTEMPT tries"
+            exit 1
+          fi
