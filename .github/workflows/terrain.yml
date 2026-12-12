@@ -1,0 +1,37 @@
+name: terrain
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release view terrain -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create terrain -R "$GITHUB_REPOSITORY" --title "Terrain" --notes "Ground for half-degree squares, 1:5. Contains modified Copernicus DEM data (GLO-90, (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA)."
+  make:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy scipy pillow
+      - run: python -u terrain.py blocks.txt ${{ matrix.shard }} 40 out
+      - name: hand over
+        if: always()
+        run: |
+          N=$(printf '%02d' ${{ matrix.shard }})
+          tar -cf "terrain-$N.tar" -C out blocks
+          tar -cf "pictures-$N.tar" -C out pictures
+          for f in "terrain-$N.tar" "pictures-$N.tar"; do
+            for i in 1 2 3 4 5; do gh release upload terrain "$f" --clobber -R "$GITHUB_REPOSITORY" && break; sleep 30; done
+          done
