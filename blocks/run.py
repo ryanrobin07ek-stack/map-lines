@@ -67,7 +67,7 @@ class Data:
         out, seen = [], set()
         for some in self.found(part, lo // 5, la // 5, "%d,%d" % (lo, la)):
             for item in some:
-                key = json.dumps(item[:6], ensure_ascii=False)
+                key = json.dumps([len(item), item[:6], item[-4:]], ensure_ascii=False)     # length and both ends
                 if key not in seen:
                     seen.add(key)
                     out.append(item)
