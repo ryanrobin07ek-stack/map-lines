@@ -55,6 +55,7 @@ def soften(p, k=12):
     return q
 
 
+rail_met = rail
 rail = [soften(p) for p in rail]
 towns = np.array([p[0] for p in places if p[1] <= 1]) if any(p[1] <= 1 for p in places) else np.zeros((0, 2))
 
@@ -689,7 +690,7 @@ if high:
         if not r['dual']: r['line'] = push_aside(r['line'], ob, True, 120.0)
 if rail:
     ob = obstacles(routes, RAIL_HALF + 4.0)
-    rail = [push_aside(p, ob, False, 90.0) for p in rail]
+    rail = layout.rails.rejoin(rail_met, [push_aside(p, ob, False, 90.0) for p in rail])
 
 # ================================================================================================ heights: bridges over rail and over each other
 for r in routes:

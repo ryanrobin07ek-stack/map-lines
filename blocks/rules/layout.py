@@ -3,6 +3,7 @@
   cut-off groups join within 2 km or go; everything close together is one junction; two carriageways are one road."""
 import os, gzip, json, math, struct, zlib, heapq, collections
 import numpy as np
+import rails
 from shapely.geometry import LineString, box
 from scipy.spatial import cKDTree
 
@@ -83,6 +84,7 @@ def read_rail(mapdata, F):
                             p = np.stack([(clon + a[:, 0] / 30000.0 - F.lon0) * F.mx, (clat - a[:, 1] / 30000.0 - F.lat0) * F.my], 1)
                             lines.append(p)
                 o += stored
+    read_rail.raw = lines
     # chain pieces that meet end to end
     key = lambda q: (int(round(q[0] / 6)), int(round(q[1] / 6)))
     at = collections.defaultdict(list)
@@ -407,5 +409,6 @@ def load(big, mapdata, win, log=print):
     rules = apply_end_rules(xy, adj, places, F, log)
     centre, edges = simplify(xy, adj, F, log)
     rail = read_rail(mapdata, F)
+    rail = rails.mend(rail, read_rail.raw, F.hx, F.hy)
     log('railway: %d lines, %.0f km' % (len(rail), sum(length(r) for r in rail) / 1000))
     return F, places, centre, edges, rail, rules
