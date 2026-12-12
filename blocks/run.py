@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.request
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import square
@@ -156,28 +157,34 @@ def gh(*args):
 
 
 def tile_tars_of(folder):
-    """the layout tars one at a time: those in the folder or, with TILES_FROM set, fetched from that release and removed
-    after use, so a machine never holds them all"""
-    tag = os.environ.get("TILES_FROM")
-    if not tag:
+    """the layout tars one at a time: those in the folder or, with TILES_FROM set (the release's download address) and
+    TILES_LIST (the names), fetched and removed after use, so a machine never holds them all.  Public downloads do not
+    count against GitHub's request limit."""
+    base = os.environ.get("TILES_FROM")
+    if not base:
         for name in sorted(os.listdir(folder)):
             if name.endswith(".tar"):
                 yield os.path.join(folder, name)
         return
     os.makedirs(folder, exist_ok=True)
-    names = gh("release", "view", tag, "--json", "assets", "-q", ".assets[].name").stdout.split()
-    names = sorted(n for n in names if n.startswith("tiles-") and n.endswith(".tar"))
+    with open(os.environ["TILES_LIST"]) as f:
+        names = sorted(n for n in f.read().split() if n.startswith("tiles-") and n.endswith(".tar"))
     if not names:
-        raise RuntimeError("no layout files in the release " + tag)
+        raise RuntimeError("no layout files listed")
     for name in names:
-        for attempt in range(5):
-            if gh("release", "download", tag, "-p", name, "-D", folder, "--clobber").returncode == 0:
+        path = os.path.join(folder, name)
+        for attempt in range(6):
+            try:
+                with urllib.request.urlopen(base + "/" + name, timeout=600) as r, open(path, "wb") as f:
+                    shutil.copyfileobj(r, f, 1 << 20)
                 break
-            time.sleep(30)
+            except Exception as e:
+                err = e
+                time.sleep(30)
         else:
-            raise RuntimeError("could not fetch " + name)
-        yield os.path.join(folder, name)
-        os.remove(os.path.join(folder, name))
+            raise RuntimeError("could not fetch %s: %r" % (name, err))
+        yield path
+        os.remove(path)
 
 
 class Parts:
@@ -215,10 +222,10 @@ class Parts:
         with tarfile.open(name, "w") as tar:
             for path, inside in self.waiting:
                 tar.add(path, arcname=inside)
-        for attempt in range(5):
+        for attempt in range(30):                              # up to about 90 minutes: the request limit resets hourly
             if gh("release", "upload", self.tag, name, "--clobber").returncode == 0:
                 break
-            time.sleep(30)
+            time.sleep(min(30 * (attempt + 1), 200))
         else:
             raise RuntimeError("could not send " + name)
         os.remove(name)

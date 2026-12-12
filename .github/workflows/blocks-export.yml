@@ -28,6 +28,10 @@ jobs:
     steps:
       - id: p
         run: |
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/tiles" --jq .id)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[].name' | grep '^tiles-.*tar$' > tiles-list.txt
+          echo "layout files: $(wc -l < tiles-list.txt)"
+          gh release upload tiles tiles-list.txt --clobber -R "$GITHUB_REPOSITORY"
           gh release view blocks1to5 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create blocks1to5 -R "$GITHUB_REPOSITORY" --title "Squares 1:5" --notes "Finished half-degree squares at 1:5. Map data (c) OpenStreetMap contributors, ODbL. Contains modified Copernicus DEM data."
           echo "shards=$(python3 -c 'import json; print(json.dumps(list(range(int("${{ inputs.shards }}")))))')" >> "$GITHUB_OUTPUT"
   export:
@@ -47,18 +51,20 @@ jobs:
       - run: pip install -q numpy scipy pillow shapely matplotlib
       - name: the map data and the layouts
         run: |
-          gh release download tiles -p plan.json -D . -R "$GITHUB_REPOSITORY"
-          mkdir data packed
-          for a in $(gh release view data -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep '^data-.*tar$'); do
-            for i in 1 2 3 4 5; do gh release download data -p "$a" -D packed --clobber -R "$GITHUB_REPOSITORY" && break; sleep 30; done
-            tar -xf "packed/$a" -C data
-            rm "packed/$a"
+          curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o plan.json "https://github.com/$GITHUB_REPOSITORY/releases/download/tiles/plan.json"
+          mkdir -p data packed
+          for n in $(awk '{print $2}' blocks/places.txt); do
+            curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o packed/d.tar "https://github.com/$GITHUB_REPOSITORY/releases/download/data/data-$n.tar"
+            tar -xf packed/d.tar -C data
+            rm packed/d.tar
           done
+          curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o tiles-list.txt "https://github.com/$GITHUB_REPOSITORY/releases/download/tiles/tiles-list.txt"
           df -h . | tail -1
       - name: junctions, water, heights, game files
         env:
           UPLOAD: blocks1to5
-          TILES_FROM: tiles
+          TILES_FROM: https://github.com/${{ github.repository }}/releases/download/tiles
+          TILES_LIST: tiles-list.txt
           GH_REPO: ${{ github.repository }}
           ONLY: ${{ inputs.only }}
         run: python -u blocks/run.py export data plan.json tt ${{ matrix.shard }} ${{ inputs.shards }} out 300
@@ -66,6 +72,7 @@ jobs:
     needs: [list, export]
     if: ${{ !cancelled() && inputs.chain && needs.list.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - name: run again what did not finish
         env:
@@ -73,6 +80,7 @@ jobs:
           ATTEMPT: ${{ inputs.attempt }}
           SHARDS: ${{ inputs.shards }}
         run: |
+          again() { for i in 1 2 3 4 5 6 7 8; do "$@" && return 0; sleep 600; done; return 1; }
           if [ "$RESULT" != "success" ] && [ "$ATTEMPT" -lt 3 ]; then
-            gh workflow run blocks-export.yml -R "$GITHUB_REPOSITORY" -f shards="$SHARDS" -f chain=true -f attempt=$((ATTEMPT+1))
+            again gh workflow run blocks-export.yml -R "$GITHUB_REPOSITORY" -f shards="$SHARDS" -f chain=true -f attempt=$((ATTEMPT+1))
           fi
