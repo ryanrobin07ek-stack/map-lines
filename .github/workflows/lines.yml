@@ -1,0 +1,131 @@
+name: lines
+on:
+  push:
+    branches: [main]
+    paths: ["cut.py", ".github/workflows/lines.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view lines -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create lines -R "$GITHUB_REPOSITORY" --title "Map lines" --notes "Main roads, rail, rivers, built-up areas and towns. Map data (c) OpenStreetMap contributors, ODbL."
+  cut:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        place:
+          - russia
+          - europe/france
+          - europe/germany
+          - europe/italy
+          - europe/great-britain
+          - asia/china
+          - africa/algeria
+          - africa/angola
+          - africa/libya
+          - africa/mali
+          - africa/mauritania
+          - africa/morocco
+          - africa/namibia
+          - africa/niger
+          - africa/tunisia
+          - asia/afghanistan
+          - asia/armenia
+          - asia/azerbaijan
+          - asia/gcc-states
+          - europe/georgia
+          - asia/iran
+          - asia/iraq
+          - asia/kazakhstan
+          - asia/kyrgyzstan
+          - asia/lebanon
+          - asia/mongolia
+          - asia/syria
+          - asia/tajikistan
+          - europe/turkey
+          - asia/turkmenistan
+          - asia/uzbekistan
+          - asia/yemen
+          - asia/north-korea
+          - asia/israel-and-palestine
+          - europe/albania
+          - europe/andorra
+          - europe/austria
+          - europe/bosnia-herzegovina
+          - europe/bulgaria
+          - europe/kosovo
+          - europe/liechtenstein
+          - europe/monaco
+          - europe/montenegro
+          - europe/macedonia
+          - europe/portugal
+          - europe/serbia
+          - europe/slovenia
+          - europe/spain
+          - europe/switzerland
+          - europe/croatia
+          - europe/greece
+          - europe/belgium
+          - europe/netherlands
+          - north-america/us/california
+          - north-america/us/nevada
+          - north-america/us/arizona
+          - africa/botswana
+          - africa/burundi
+          - africa/congo-democratic-republic
+          - africa/djibouti
+          - africa/egypt
+          - africa/eritrea
+          - africa/ethiopia
+          - africa/kenya
+          - africa/lesotho
+          - africa/malawi
+          - africa/mozambique
+          - africa/rwanda
+          - africa/somalia
+          - africa/south-africa
+          - africa/south-sudan
+          - africa/sudan
+          - africa/swaziland
+          - africa/tanzania
+          - africa/uganda
+          - africa/zambia
+          - africa/zimbabwe
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          pip install -q osmium shapely
+      - name: download and filter
+        env:
+          PLACE: ${{ matrix.place }}
+        run: |
+          curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o in.osm.pbf "https://download.geofabrik.de/$PLACE-latest.osm.pbf"
+          osmium tags-filter in.osm.pbf \
+            w/highway=motorway,trunk,primary,secondary,tertiary,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link \
+            w/railway=rail,narrow_gauge,light_rail,subway w/waterway=river,canal w/landuse=residential,industrial,commercial,retail \
+            n/place=city,town,village -o small.osm.pbf
+          rm in.osm.pbf
+          ls -l small.osm.pbf
+      - name: cut into tiles
+        run: python cut.py small.osm.pbf out
+      - name: hand over
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLACE: ${{ matrix.place }}
+        run: |
+          NAME="${PLACE##*/}"
+          tar -czf "$NAME.tar.gz" -C out .
+          ls -l "$NAME.tar.gz"
+          for i in 1 2 3 4 5; do gh release upload lines "$NAME.tar.gz" --clobber -R "$GITHUB_REPOSITORY" && exit 0; sleep 30; done
+          exit 1
