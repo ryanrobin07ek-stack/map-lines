@@ -1,0 +1,62 @@
+name: blocks-data
+on:
+  workflow_dispatch:
+    inputs:
+      places:
+        description: 'JSON list of Geofabrik paths, or "all"'
+        default: all
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      places: ${{ steps.p.outputs.places }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        env:
+          PLACES: ${{ inputs.places }}
+        run: |
+          gh release view data -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create data -R "$GITHUB_REPOSITORY" --title "Square data" --notes "Main roads, rail, water and places cut into half-degree squares. Map data (c) OpenStreetMap contributors, ODbL."
+          if [ "$PLACES" = "all" ]; then
+            PLACES=$(python3 -c 'import json; print(json.dumps([l.split()[0] for l in open("blocks/places.txt")]))')
+          fi
+          echo "places=$PLACES" >> "$GITHUB_OUTPUT"
+  data:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        place: ${{ fromJSON(needs.list.outputs.places) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          pip install -q osmium shapely numpy
+      - name: download, cut into squares, hand over
+        env:
+          PLACE: ${{ matrix.place }}
+        run: |
+          read -r NAME AGE < <(awk -v p="$PLACE" '$1==p{print $2, $3}' blocks/places.txt)
+          curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o in.osm.pbf "https://download.geofabrik.de/$PLACE-latest.osm.pbf"
+          osmium tags-filter in.osm.pbf w/highway=motorway,trunk,primary,secondary,tertiary w/railway=rail \
+            nwr/natural=water nwr/landuse=reservoir nwr/waterway=riverbank,river,canal,dam nwr/man_made=dam \
+            n/place=city,town,village,suburb -o small.osm.pbf
+          rm in.osm.pbf
+          python -u blocks/extract.py small.osm.pbf "$NAME" "out/$NAME" "$AGE"
+          cp "out/$NAME/squares.json" "squares-$NAME.json"
+          tar -cf "data-$NAME.tar" -C out "$NAME"
+          ls -l "data-$NAME.tar"
+          for i in 1 2 3 4 5; do gh release upload data "data-$NAME.tar" "squares-$NAME.json" --clobber -R "$GITHUB_REPOSITORY" && exit 0; sleep 30; done
+          exit 1

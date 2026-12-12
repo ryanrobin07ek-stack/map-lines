@@ -1,0 +1,60 @@
+name: blocks-tiles
+on:
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: How many machines share the work
+        default: "80"
+      only:
+        description: Just these squares (comma list), empty for all
+        default: ""
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.p.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy scipy pillow shapely
+      - id: p
+        run: |
+          gh release view tiles -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create tiles -R "$GITHUB_REPOSITORY" --title "Square layouts" --notes "Road layouts per half-degree square. Map data (c) OpenStreetMap contributors, ODbL."
+          gh release download data -p 'squares-*.json' -D sq -R "$GITHUB_REPOSITORY"
+          python blocks/run.py plan sq blocks/game.txt plan.json
+          gh release upload tiles plan.json --clobber -R "$GITHUB_REPOSITORY"
+          echo "shards=$(python3 -c 'import json; print(json.dumps(list(range(int("${{ inputs.shards }}")))))')" >> "$GITHUB_OUTPUT"
+  tiles:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy scipy pillow shapely matplotlib
+      - name: the map data
+        run: |
+          gh release download data -p 'data-*.tar' -D packed -R "$GITHUB_REPOSITORY"
+          gh release download tiles -p plan.json -D . -R "$GITHUB_REPOSITORY"
+          mkdir data
+          for f in packed/*.tar; do tar -xf "$f" -C data; done
+          rm -r packed
+      - name: lay out the roads
+        env:
+          UPLOAD: tiles
+          GH_REPO: ${{ github.repository }}
+          ONLY: ${{ inputs.only }}
+        run: python -u blocks/run.py tiles data plan.json ${{ matrix.shard }} ${{ inputs.shards }} out 300

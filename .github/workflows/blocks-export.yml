@@ -1,0 +1,53 @@
+name: blocks-export
+on:
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: How many machines share the work
+        default: "40"
+      only:
+        description: Just these squares (comma list), empty for all
+        default: ""
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.p.outputs.shards }}
+    steps:
+      - id: p
+        run: |
+          gh release view blocks1to5 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create blocks1to5 -R "$GITHUB_REPOSITORY" --title "Squares 1:5" --notes "Finished half-degree squares at 1:5. Map data (c) OpenStreetMap contributors, ODbL. Contains modified Copernicus DEM data."
+          echo "shards=$(python3 -c 'import json; print(json.dumps(list(range(int("${{ inputs.shards }}")))))')" >> "$GITHUB_OUTPUT"
+  export:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: ${{ fromJSON(needs.list.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy scipy pillow shapely matplotlib
+      - name: the map data and the layouts
+        run: |
+          gh release download data -p 'data-*.tar' -D packed -R "$GITHUB_REPOSITORY"
+          gh release download tiles -p plan.json -p 'tiles-*.tar' -D tt -R "$GITHUB_REPOSITORY"
+          mv tt/plan.json .
+          mkdir data
+          for f in packed/*.tar; do tar -xf "$f" -C data; done
+          rm -r packed
+      - name: junctions, water, heights, game files
+        env:
+          UPLOAD: blocks1to5
+          GH_REPO: ${{ github.repository }}
+          ONLY: ${{ inputs.only }}
+        run: python -u blocks/run.py export data plan.json tt ${{ matrix.shard }} ${{ inputs.shards }} out 300
