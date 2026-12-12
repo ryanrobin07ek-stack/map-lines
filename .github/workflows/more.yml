@@ -14,6 +14,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 20
       matrix:
         place: ${{ fromJSON(inputs.places) }}
     steps:
@@ -41,6 +42,7 @@ jobs:
           PLACE: ${{ matrix.place }}
         run: |
           NAME="${PLACE##*/}"
+          case "$PLACE" in */us/*) NAME="us-$NAME";; esac   # europe/georgia and the US state are not the same
           tar -czf "$NAME.tar.gz" -C out .
           for i in 1 2 3 4 5; do gh release upload lines "$NAME.tar.gz" --clobber -R "$GITHUB_REPOSITORY" && exit 0; sleep 30; done
           exit 1
