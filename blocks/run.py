@@ -393,6 +393,36 @@ def export(root, plan_file, tile_tars, shard, shards, out, minutes):
         sys.exit(3)
 
 
+def check(root, plan_file, names_file, base):
+    """every square asked for against every square in the release, read straight from the tar pieces"""
+    with open(plan_file) as f:
+        both = json.load(f)
+    todo = not_in_the_game(root, both["new"])
+    with open(names_file) as f:
+        tars = sorted(n for n in f.read().split() if n.startswith("blocks-") and n.endswith(".tar"))
+    have, empty, size = set(), [], 0
+    for name in tars:
+        for attempt in range(6):
+            try:
+                with urllib.request.urlopen(base + "/" + name, timeout=600) as r, tarfile.open(fileobj=r, mode="r|") as tar:
+                    for m in tar:
+                        block = os.path.basename(m.name).split(".")[0]
+                        have.add(block)
+                        size += m.size
+                        if m.size < 100:
+                            empty.append(block)
+                break
+            except Exception as e:
+                err = e
+                time.sleep(30)
+        else:
+            raise RuntimeError("could not read %s: %r" % (name, err))
+    missing = sorted(set(todo) - have)
+    print("asked %d | in the release %d | missing %d | empty files %d | %.0f MB in %d pieces"
+          % (len(todo), len(set(todo) & have), len(missing), len(empty), size / 1048576, len(tars)))
+    print("missing:", " ".join(missing[:600]))
+
+
 def one(root, block, out):
     data = Data(root)
     work = os.path.join(out, "work")
@@ -418,5 +448,7 @@ if __name__ == "__main__":
         tiles(args[0], args[1], int(args[2]), int(args[3]), os.path.abspath(args[4]), float(args[5]))
     elif what == "export":
         export(args[0], args[1], args[2], int(args[3]), int(args[4]), os.path.abspath(args[5]), float(args[6]))
+    elif what == "check":
+        check(*args)
     elif what == "one":
         one(args[0], args[1], os.path.abspath(args[2]))

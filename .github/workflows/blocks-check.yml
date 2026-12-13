@@ -1,0 +1,28 @@
+name: blocks-check
+on:
+  workflow_dispatch:
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy scipy pillow shapely matplotlib
+      - name: the map data and the list of pieces
+        run: |
+          curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o plan.json "https://github.com/$GITHUB_REPOSITORY/releases/download/tiles/plan.json"
+          mkdir -p data packed
+          for n in $(awk '{print $2}' blocks/places.txt); do
+            curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o packed/d.tar "https://github.com/$GITHUB_REPOSITORY/releases/download/data/data-$n.tar"
+            tar -xf packed/d.tar -C data
+            rm packed/d.tar
+          done
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/blocks1to5" --jq .id)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[].name' > names.txt
+      - name: count
+        run: python -u blocks/run.py check data plan.json names.txt "https://github.com/$GITHUB_REPOSITORY/releases/download/blocks1to5"
