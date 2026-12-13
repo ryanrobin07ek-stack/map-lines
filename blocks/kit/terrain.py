@@ -69,7 +69,8 @@ def sample_roads(roads, nat, step=2.0):
     for r in roads.values():
         n = max(2, int(np.ceil(r.path.L / step)) + 1); s = np.linspace(0, r.path.L, n)
         p = np.stack([np.interp(s, r.path.s, r.path.p[:, 0]), np.interp(s, r.path.s, r.path.p[:, 1])], 1)
-        t = np.gradient(p, axis=0); t /= np.linalg.norm(t, axis=1, keepdims=True); nn = np.stack([-t[:, 1], t[:, 0]], 1)
+        t = np.gradient(p, axis=0); tn = np.linalg.norm(t, axis=1)
+        t[tn < 1e-9] = (1.0, 0.0); tn[tn < 1e-9] = 1.0; t /= tn[:, None]; nn = np.stack([-t[:, 1], t[:, 0]], 1)
         z = r.prof(s)
         hl = np.zeros(n); hr = np.zeros(n); dirt = np.zeros(n); cab = np.zeros(n); W = np.zeros(n); nl = np.zeros(n, int)
         sched = [(e[0], e[1], e[2] if len(e) > 2 else 40.0) for e in r.xs_sched]

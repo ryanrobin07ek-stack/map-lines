@@ -12,7 +12,13 @@ class Path:
         self.s = np.concatenate([[0], np.cumsum(L)])
         t = np.zeros_like(self.p)
         t[1:-1] = self.p[2:] - self.p[:-2]; t[0] = self.p[1] - self.p[0]; t[-1] = self.p[-1] - self.p[-2]
-        self.t = t / np.linalg.norm(t, axis=1, keepdims=True)
+        n = np.linalg.norm(t, axis=1)
+        if (n < 1e-9).any():                         # the line doubles back or repeats a point: no direction there
+            bad = np.where(n < 1e-9)[0]
+            t[bad] = d[np.clip(bad - 1, 0, len(d) - 1)]             # take the segment arriving there
+            t[np.linalg.norm(t, axis=1) < 1e-9] = (1.0, 0.0)
+            n = np.linalg.norm(t, axis=1)
+        self.t = t / n[:, None]
         self.n = np.stack([-self.t[:, 1], self.t[:, 0]], 1)     # left normal
         self.L = self.s[-1]
     def at(self, s):
