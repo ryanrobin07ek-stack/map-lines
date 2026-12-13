@@ -1,0 +1,34 @@
+name: blocks-sea
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Only these squares (b_1_2,b_3_4); empty = all
+        default: ""
+      upload:
+        description: Release the changed squares go to
+        default: "blocks1to5-sea"
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  sea:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy shapely pyshp
+      - name: the sea and the list of squares
+        run: |
+          curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o sea.zip https://osmdata.openstreetmap.de/download/water-polygons-split-4326.zip
+          unzip -q sea.zip && rm sea.zip
+          curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o plan.json "https://github.com/$GITHUB_REPOSITORY/releases/download/tiles/plan.json"
+      - name: put the sea in
+        env:
+          ONLY: ${{ inputs.only }}
+          UPLOAD: ${{ inputs.upload }}
+        run: python -u blocks/sea.py water-polygons-split-4326/water_polygons.shp out
