@@ -154,8 +154,10 @@ def export(block, tile, out, work, frame):
     return True, said.strip().splitlines()[-1] if said.strip() else ""
 
 
-def finish(block, tile, water, out, work, junctions=True):
-    """tile -> the game's block file; -> (made?, note)"""
+def finish(block, tile, water, out, work, junctions=False):
+    """tile -> the game's block file; -> (made?, note)
+    junctions=False keeps the roundabouts where roads meet, as on the first Long Roads map: no lights, no interchanges
+    (the user's choice, 12-13)"""
     os.makedirs(work, exist_ok=True)
     note = ""
     try:

@@ -323,10 +323,23 @@ def ramps(folder, work):
     shutil.rmtree(os.path.join(work, "ramp_backup"), ignore_errors=True)
 
 
+def not_in_the_game(root, todo):
+    """only squares with roads of the other countries: the 20 game countries are not built (the user, 12-13)"""
+    other = {}
+    for name in sorted(os.listdir(root)):
+        with open(os.path.join(root, name, "squares.json"), encoding="utf-8") as f:
+            said = json.load(f)
+        if not said["old"]:
+            for block, km in said["km"].items():
+                other[block] = other.get(block, 0.0) + km
+    return {b: v for b, v in todo.items() if other.get(b, 0.0) > 0.5}
+
+
 def export(root, plan_file, tile_tars, shard, shards, out, minutes):
     with open(plan_file) as f:
         both = json.load(f)
-    todo = chosen(dict(both["new"], **both["border"]))
+    todo = chosen(not_in_the_game(root, both["new"]))
+    print("squares to make: %d" % len(todo), flush=True)
     data = Data(root)
     folder = os.path.join(out, "tiles")
     os.makedirs(folder, exist_ok=True)
