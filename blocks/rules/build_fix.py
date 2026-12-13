@@ -647,6 +647,7 @@ def obstacles(list_, extra):
 
 
 def push_aside(line, obst, keep_ends, min_run):
+    if obst is None: return layout.dense(line, 10.0)                  # no road here to keep clear of
     tree_, Q, T, W = obst
     q = layout.dense(line, 10.0)
     for turn in range(3):

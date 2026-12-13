@@ -262,7 +262,7 @@ def simplify(xy, adj, F, log):
         return any(v[1] and v[0] >= 2 for v in adj[n].values())
 
     weight = {k: (max(v[0] for v in adj[k].values()), len(adj[k])) for k in ends}
-    E = np.array([xy[k] for k in ends])
+    E = np.array([xy[k] for k in ends], float).reshape(-1, 2)     # no road ends in this square: none
     tree = cKDTree(E)
     place, centre = {}, []
     PINNED.clear()
