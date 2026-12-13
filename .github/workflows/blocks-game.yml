@@ -1,0 +1,33 @@
+name: blocks-game
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy scipy pillow shapely matplotlib
+      - name: the layouts
+        run: |
+          mkdir tiles
+          curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o in.tar "https://github.com/$GITHUB_REPOSITORY/releases/download/game-v1/input-v1.tar"
+          tar -xf in.tar -C tiles
+          rm in.tar
+      - name: make the squares
+        env:
+          UPLOAD: game-v1
+          GH_REPO: ${{ github.repository }}
+        run: python -u blocks/game.py tiles ${{ matrix.shard }} 20 out
