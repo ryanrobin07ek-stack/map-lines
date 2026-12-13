@@ -267,7 +267,7 @@ class Tally:
             self.good += 1
         else:
             self.bad.append(block)
-        print("%s %s %.0fs %s" % ("OK  " if ok else "FAIL", block, secs, note[:400]), flush=True)
+        print("%s %s %.0fs %s" % ("OK  " if ok else "FAIL", block, secs, note[:400] if ok else note[-2500:]), flush=True)
 
 
 def tiles(root, plan_file, shard, shards, out, minutes):

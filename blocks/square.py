@@ -92,7 +92,7 @@ def make_tile(block, ways, mapdata, out, work):
             return False, (err or said)[-500:].strip().replace("\n", " | ")
         code, packed, err = run("pack.py", [KIT, pkl, big, mapdata, tile] + win, env, 600)
         if code:
-            return False, err[-500:].strip().replace("\n", " | ")
+            return False, err[-2500:].strip().replace("\n", " | ")
         problems = [l for l in said.splitlines() if l.startswith("problems found")]
         return True, packed.strip() + " " + (problems[-1] if problems else "")
     except subprocess.TimeoutExpired:
@@ -150,7 +150,7 @@ def export(block, tile, out, work, frame):
     code, said, err = run("export_block.py", [KIT, RULES, tile, out, heights], base_env(), 1800)
     os.remove(os.path.join(heights, block + ".npz"))
     if code:
-        return False, err[-500:].strip().replace("\n", " | ")
+        return False, err[-2500:].strip().replace("\n", " | ")
     return True, said.strip().splitlines()[-1] if said.strip() else ""
 
 
