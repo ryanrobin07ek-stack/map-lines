@@ -190,10 +190,11 @@ def tile_tars_of(folder):
 class Parts:
     """finished files of one machine, sent to a release in tar pieces"""
 
-    def __init__(self, kind, shard, work):
+    def __init__(self, kind, shard, work, piece="", count=500, seconds=1800):
         self.tag = os.environ.get("UPLOAD")
         self.prefix = "%s-%03d-" % (kind, shard)
-        self.stamp = "%s-%s" % (os.environ.get("GITHUB_RUN_ID", "0"), os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+        self.stamp = "%s-%s%s" % (os.environ.get("GITHUB_RUN_ID", "0"), os.environ.get("GITHUB_RUN_ATTEMPT", "1"), piece)
+        self.count, self.seconds = count, seconds
         self.waiting, self.part, self.last, self.work = [], 0, time.time(), work
 
     def done_before(self):
@@ -212,7 +213,7 @@ class Parts:
 
     def add(self, path, inside):
         self.waiting.append((path, inside))
-        if len(self.waiting) >= 500 or time.time() - self.last > 1800:
+        if len(self.waiting) >= self.count or time.time() - self.last > self.seconds:
             self.send()
 
     def send(self):
@@ -343,9 +344,11 @@ def export(root, plan_file, tile_tars, shard, shards, out, minutes):
     data = Data(root)
     folder = os.path.join(out, "tiles")
     os.makedirs(folder, exist_ok=True)
-    parts, tally = Parts("blocks", shard, out), Tally()
+    i, k = [int(v) for v in (os.environ.get("PIECE") or "0/1").split("/")]      # one machine's share, cut in k
+    parts, tally = Parts("blocks", shard, out, "-p%d" % i if k > 1 else "", 40, 240), Tally()
     have = parts.done_before()
-    mine = [b for b in share(todo, shard, shards) if b not in have]
+    whole = share(todo, shard, shards)
+    mine = [b for b in whole[len(whole) * i // k:len(whole) * (i + 1) // k] if b not in have]   # cut first: `have` grows
     want = neighbours(mine)
     for path in tile_tars_of(tile_tars):
         with tarfile.open(path) as tar:
@@ -372,6 +375,7 @@ def export(root, plan_file, tile_tars, shard, shards, out, minutes):
         os.makedirs(work, exist_ok=True)
         shutil.copyfile(os.path.join(folder, block + ".tile"), tile)
         water = data.water(block)
+        print("go   %s" % block, flush=True)
 
         def build():
             try:
@@ -380,7 +384,7 @@ def export(root, plan_file, tile_tars, shard, shards, out, minutes):
                 shutil.rmtree(work, ignore_errors=True)
         return pool.submit(build)
 
-    left = pool_run(mine, submit, finished, minutes, os.cpu_count() or 1)
+    left = pool_run(mine, submit, finished, minutes, int(os.environ.get("WORKERS") or os.cpu_count() or 1))
     parts.send()
     print("finished: %d made, %d failed, %d without a tile, %d not reached" % (tally.good, len(tally.bad), len(missing), left))
     if tally.bad:

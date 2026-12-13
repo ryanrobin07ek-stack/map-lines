@@ -15,6 +15,15 @@ on:
       attempt:
         description: Which try this is
         default: "1"
+      which:
+        description: Just these machines' shares (comma list of numbers), empty for all
+        default: ""
+      pieces:
+        description: Cut each share in this many machines
+        default: "1"
+      workers:
+        description: Squares at once on one machine, empty for one per core
+        default: ""
 permissions:
   contents: write
   actions: write
@@ -25,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       shards: ${{ steps.p.outputs.shards }}
+      pieces: ${{ steps.p.outputs.pieces }}
     steps:
       - id: p
         run: |
@@ -33,7 +43,8 @@ jobs:
           echo "layout files: $(wc -l < tiles-list.txt)"
           gh release upload tiles tiles-list.txt --clobber -R "$GITHUB_REPOSITORY"
           gh release view blocks1to5 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create blocks1to5 -R "$GITHUB_REPOSITORY" --title "Squares 1:5" --notes "Finished half-degree squares at 1:5. Map data (c) OpenStreetMap contributors, ODbL. Contains modified Copernicus DEM data."
-          echo "shards=$(python3 -c 'import json; print(json.dumps(list(range(int("${{ inputs.shards }}")))))')" >> "$GITHUB_OUTPUT"
+          echo "shards=$(python3 -c 'import json; w="${{ inputs.which }}"; print(json.dumps([int(v) for v in w.split(",")] if w else list(range(int("${{ inputs.shards }}")))))')" >> "$GITHUB_OUTPUT"
+          echo "pieces=$(python3 -c 'import json; print(json.dumps(list(range(int("${{ inputs.pieces }}")))))')" >> "$GITHUB_OUTPUT"
   export:
     needs: list
     runs-on: ubuntu-latest
@@ -43,6 +54,7 @@ jobs:
       max-parallel: 20
       matrix:
         shard: ${{ fromJSON(needs.list.outputs.shards) }}
+        piece: ${{ fromJSON(needs.list.outputs.pieces) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -67,6 +79,8 @@ jobs:
           TILES_LIST: tiles-list.txt
           GH_REPO: ${{ github.repository }}
           ONLY: ${{ inputs.only }}
+          PIECE: ${{ matrix.piece }}/${{ inputs.pieces }}
+          WORKERS: ${{ inputs.workers }}
         run: python -u blocks/run.py export data plan.json tt ${{ matrix.shard }} ${{ inputs.shards }} out 300
   next:
     needs: [list, export]
